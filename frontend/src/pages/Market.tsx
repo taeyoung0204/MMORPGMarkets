@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Search } from "lucide-react";
 
@@ -32,11 +32,11 @@ type PurchaseResult = Row & {
 };
 
 type PendingPurchase = {
-  itemId: number;
-  body: Row;
+  body: string;
 };
 
 type MarketProps = {
+  active: boolean;
   user: User | null;
   csrf: string;
   logout: () => void;
@@ -58,6 +58,7 @@ function isPositiveInteger(value: string) {
 }
 
 export default function Market({
+  active,
   user,
   csrf,
   logout,
@@ -79,7 +80,10 @@ export default function Market({
   const [purchaseResult, setPurchaseResult] = useState<PurchaseResult | null>(
     null,
   );
-  const pendingPurchaseRef = useRef<PendingPurchase | null>(null);
+  const [purchaseError, setPurchaseError] = useState("");
+  const purchaseInFlightRef = useRef(false);
+  const [pendingPurchase, setPendingPurchase] =
+    useState<PendingPurchase | null>(null);
 
   const rows = data.rows ?? [];
   const requestedBundleCount = Number(requestedBundles);
@@ -122,23 +126,7 @@ export default function Market({
     }
   }, [user, category, name, setLoading, setError, logout, onRequireLogin]);
 
-  useEffect(() => {
-    setData({ rows: [] });
-    setDetail(null);
-    setDialogKind(null);
-    setRequestedBundles("1");
-    setQuoteData(null);
-    setConfirmedAvgPrice("");
-    setPurchaseResult(null);
-    pendingPurchaseRef.current = null;
-  }, [user]);
-
   async function openItem(id: number) {
-    if (pendingPurchaseRef.current) {
-      setDialogKind("buy");
-      return;
-    }
-
     if (!user) {
       onRequireLogin();
       return;
@@ -151,6 +139,7 @@ export default function Market({
       const params = new URLSearchParams({ itemId: String(id) });
       const result = await request(`/market/item?${params}`);
 
+      setPurchaseError("");
       setDetail({
         ...(result.item ?? {}),
         rows: result.rows ?? [],
@@ -177,7 +166,7 @@ export default function Market({
   async function quote(id: number | undefined, bundles: string) {
     if (!id) return;
 
-    if (pendingPurchaseRef.current) {
+    if (pendingPurchase) {
       setDialogKind("buy");
       return;
     }
@@ -191,6 +180,7 @@ export default function Market({
     setError("");
     setQuoteData(null);
     setPurchaseResult(null);
+    setPurchaseError("");
 
     try {
       const params = new URLSearchParams({
@@ -217,78 +207,80 @@ export default function Market({
   }
 
   async function purchase() {
-    if (!quoteData) return;
+    if (!user || !quoteData || purchaseInFlightRef.current) return;
 
-    let pending = pendingPurchaseRef.current;
+    let pending = pendingPurchase;
 
     if (!pending) {
       if (!validPurchasePrice) {
-        setError("확정 평균 단가는 1 이상의 정수여야 합니다.");
+        setPurchaseError("확정 평균 단가는 1 이상의 정수여야 합니다.");
         return;
       }
 
       const itemId = Number(quoteData.itemId ?? detail?.itemId);
       if (!Number.isSafeInteger(itemId) || itemId <= 0) {
-        setError("구매할 품목 정보를 확인할 수 없습니다.");
+        setPurchaseError("구매할 품목 정보를 확인할 수 없습니다.");
         return;
       }
 
       pending = {
-        itemId,
-        body: {
+        body: JSON.stringify({
           quoteId: quoteData.quoteId,
           confirmedAvgPrice: confirmedPrice,
           requestKey: crypto.randomUUID(),
-        },
+        }),
       };
-      pendingPurchaseRef.current = pending;
+      setPendingPurchase(pending);
     }
 
+    purchaseInFlightRef.current = true;
     setLoading(true);
     setError("");
+    setPurchaseError("");
 
-    let result: PurchaseResult;
     try {
-      result = await request<PurchaseResult>(
+      const result = await request<PurchaseResult>(
         "/purchase",
-        {
-          method: "POST",
-          body: JSON.stringify(pending.body),
-        },
+        { method: "POST", body: pending.body },
         csrf,
       );
+      if (!Number.isSafeInteger(result?.orderId) || result.orderId <= 0) {
+        throw new Error("서버의 구매 응답을 확인할 수 없습니다.");
+      }
+
+      setPendingPurchase(null);
+      setPurchaseResult(result);
+      setQuoteData(null);
+      setDialogKind("buy");
     } catch (e) {
       const error = e as Error & { status?: number };
 
       if (error.status === 401) {
         logout();
+      } else if ([400, 404, 409].includes(error.status ?? 0)) {
+        setPendingPurchase(null);
+        setQuoteData(null);
+        setPurchaseError(`${error.message} 새 견적을 받아 다시 구매해 주세요.`);
+        setDialogKind("detail");
       } else {
-        setError(
-          error.status && error.status < 500
-            ? `${error.message} 새 견적을 받아 다시 구매해야 합니다.`
-            : `${error.message} 구매 결과가 불명확할 수 있습니다. 같은 요청으로 재전송하세요.`,
+        setPurchaseError(
+          `${error.message} 구매 결과를 확인하려면 같은 요청을 재전송해 주세요.`,
         );
       }
-
-      if (error.status && error.status < 500) {
-        pendingPurchaseRef.current = null;
-        setQuoteData(null);
-        setPurchaseResult(null);
-        if (error.status !== 401) setDialogKind("detail");
-      }
-
+    } finally {
+      purchaseInFlightRef.current = false;
       setLoading(false);
-      return;
     }
-
-    pendingPurchaseRef.current = null;
-    setPurchaseResult(result);
-    setQuoteData(null);
-    setLoading(false);
   }
 
   return (
-    <>
+    <div className="space-y-5">
+      {user && pendingPurchase && dialogKind === null && (
+        <Button variant="outline" onClick={() => setDialogKind("buy")}>
+          진행 중인 구매 확인
+        </Button>
+      )}
+
       {/* 검색 조건 */}
       <Card>
         <CardContent className="grid gap-4 p-4 md:grid-cols-[190px_minmax(0,1fr)_auto] md:items-end">
@@ -368,7 +360,7 @@ export default function Market({
                           size="sm"
                           variant="outline"
                           onClick={() => void openItem(row.itemId)}
-                          disabled={loading}
+                          disabled={loading || !!pendingPurchase}
                         >
                           매물 보기
                         </Button>
@@ -387,9 +379,9 @@ export default function Market({
       </Card>
 
       <Dialog
-        open={dialogKind !== null}
+        open={active && dialogKind !== null}
         onOpenChange={(open) => {
-          setDialogKind(open ? "detail" : null);
+          if (!open) setDialogKind(null);
         }}
       >
         {/* 매물 상세 Dialog */}
@@ -402,6 +394,12 @@ export default function Market({
                 기준시각 {detail?.asOf ?? "-"}
               </DialogDescription>
             </DialogHeader>
+
+            {purchaseError && (
+              <p role="alert" className="text-sm text-destructive">
+                {purchaseError}
+              </p>
+            )}
 
             <div className="overflow-x-auto">
               <table className="data-table">
@@ -455,9 +453,7 @@ export default function Market({
                   value={requestedBundles}
                   onChange={(e) => setRequestedBundles(e.target.value)}
                   disabled={
-                    loading ||
-                    !!pendingPurchaseRef.current ||
-                    !detail?.rows.length
+                    loading || !!pendingPurchase || !detail?.rows.length
                   }
                   aria-label="구매 묶음 수"
                 />
@@ -489,6 +485,12 @@ export default function Market({
                 {detail?.itemName ?? "아이템"} · 품목 ID {detail?.itemId}
               </DialogDescription>
             </DialogHeader>
+
+            {purchaseError && (
+              <p role="alert" className="text-sm text-destructive">
+                {purchaseError}
+              </p>
+            )}
 
             {purchaseResult ? (
               <div className="space-y-3">
@@ -574,7 +576,7 @@ export default function Market({
                     step={1}
                     value={confirmedAvgPrice}
                     onChange={(e) => setConfirmedAvgPrice(e.target.value)}
-                    disabled={loading || !!pendingPurchaseRef.current}
+                    disabled={loading || !!pendingPurchase}
                   />
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-muted-foreground">
@@ -588,7 +590,7 @@ export default function Market({
                   </div>
                 </div>
 
-                {pendingPurchaseRef.current && (
+                {pendingPurchase && (
                   <p className="text-sm text-amber-600" role="status">
                     이전 구매 요청의 응답을 확인하지 못했습니다. 중복 구매를
                     방지하기 위해 동일한 요청 키와 본문으로 재전송합니다.
@@ -610,7 +612,7 @@ export default function Market({
                 <>
                   <Button
                     variant="outline"
-                    disabled={loading || !!pendingPurchaseRef.current}
+                    disabled={loading || !!pendingPurchase}
                     onClick={() => {
                       setQuoteData(null);
                       setPurchaseResult(null);
@@ -623,13 +625,11 @@ export default function Market({
                     disabled={
                       loading ||
                       !quoteData ||
-                      (!pendingPurchaseRef.current && !validPurchasePrice)
+                      (!pendingPurchase && !validPurchasePrice)
                     }
                     onClick={() => void purchase()}
                   >
-                    {pendingPurchaseRef.current
-                      ? "같은 요청 재전송"
-                      : "구매 확정"}
+                    {pendingPurchase ? "같은 요청 재전송" : "구매 확정"}
                   </Button>
                 </>
               )}
@@ -637,7 +637,7 @@ export default function Market({
           </DialogContent>
         )}
       </Dialog>
-    </>
+    </div>
   );
 }
 

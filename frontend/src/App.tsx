@@ -302,8 +302,9 @@ function App() {
               {error}
             </div>
           )}
-          {page === "market" && (
+          <div hidden={page !== "market"}>
             <Market
+              active={page === "market"}
               user={user}
               csrf={csrf}
               logout={() => logout(false)}
@@ -313,7 +314,7 @@ function App() {
               onRequireLogin={() => setLoginOpen(true)}
               post={post}
             />
-          )}
+          </div>
           {user && (
             <>
               {page === "favorites" && (
