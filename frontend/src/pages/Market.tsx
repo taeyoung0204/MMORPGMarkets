@@ -95,6 +95,7 @@ export default function Market({
     validPurchasePrice && Number.isSafeInteger(requestedBundleCount)
       ? confirmedPrice * requestedBundleCount
       : NaN;
+  const validMaxPayment = Number.isSafeInteger(maxPayment) && maxPayment > 0;
 
   const load = useCallback(async () => {
     if (!user) {
@@ -558,10 +559,6 @@ export default function Market({
             ) : quoteData ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-x-6">
-                  <Info
-                    label="견적 ID"
-                    value={String(quoteData.quoteId ?? "-")}
-                  />
                   <Info label="요청 묶음" value={quoteData.requestedBundles} />
                   <Info
                     label="구매 가능 묶음"
@@ -578,6 +575,14 @@ export default function Market({
                   <Info
                     label="보유 골드"
                     value={money(quoteData.goldBalance)}
+                  />
+                  <Info
+                    label="잔여 골드 (예상)"
+                    value={
+                      validMaxPayment
+                        ? money(Number(quoteData.goldBalance) - maxPayment)
+                        : "-"
+                    }
                   />
                 </div>
 
@@ -599,9 +604,7 @@ export default function Market({
                       최대 지불 금액
                     </span>
                     <span className="font-semibold">
-                      {Number.isSafeInteger(maxPayment) && maxPayment > 0
-                        ? money(maxPayment)
-                        : "-"}
+                      {validMaxPayment ? money(maxPayment) : "-"}
                     </span>
                   </div>
                 </div>

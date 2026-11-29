@@ -50,10 +50,7 @@ export default function Orders({
   const [specifiedMemberId, setSpecifiedMemberId] = useState(
     `${user.memberId}`,
   );
-  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([
-    "부분체결",
-    "미체결",
-  ]);
+  const [selectedStatuses, setSelectedStatuses] = useState(statuses);
   const [orderId, setOrderId] = useState("");
 
   const load = useCallback(async () => {
