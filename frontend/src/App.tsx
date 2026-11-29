@@ -24,11 +24,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import "./index.css";
 import { type User, request, type Row } from "@/api";
+import Admin from "@/pages/Admin";
 import Market from "@/pages/Market";
 import Favorites from "@/pages/Favorites";
 import Inventory from "@/pages/Inventory";
 import Prices from "@/pages/Prices";
 import Orders from "@/pages/Orders";
+import Sales from "@/pages/Sales";
+import Profile from "@/pages/Profile";
 
 type Page =
   | "market"
@@ -332,6 +335,14 @@ function App() {
                   setError={setError}
                 />
               )}
+              {page === "admin" && (
+                <Admin
+                  logout={() => logout(false)}
+                  loading={loading}
+                  setLoading={setLoading}
+                  setError={setError}
+                />
+              )}
               {page === "prices" && (
                 <Prices
                   logout={() => logout(false)}
@@ -347,6 +358,24 @@ function App() {
                   loading={loading}
                   setLoading={setLoading}
                   setError={setError}
+                />
+              )}
+              {page === "sales" && (
+                <Sales
+                  user={user}
+                  logout={() => logout(false)}
+                  loading={loading}
+                  setLoading={setLoading}
+                  setError={setError}
+                />
+              )}
+              {page === "profile" && (
+                <Profile
+                  logout={() => logout(false)}
+                  loading={loading}
+                  setLoading={setLoading}
+                  setError={setError}
+                  post={post}
                 />
               )}
             </>
