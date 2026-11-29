@@ -78,18 +78,27 @@ public class MemberItemsServlet extends HttpServlet {
 
     private void inventory(HttpServletRequest request, HttpServletResponse response, long memberId)
             throws SQLException, IOException {
-        String view = view(request, "notFavorited");
+        String view = view(request, "notFavorited", "favorited");
         boolean notFavorited = view.equals("notFavorited");
-        String sql = "SELECT I.ItemID, I.ItemName" + (notFavorited ? "" : ", H.OwnedCount") + """
-                 FROM HOLDING H JOIN ITEM I ON I.ItemID = H.ItemID
-                 WHERE H.MemberID = ? AND H.OwnedCount > 0
+        String sql = """
+                SELECT I.ItemID, I.ItemName, H.OwnedCount
+                FROM HOLDING H JOIN ITEM I ON I.ItemID = H.ItemID
+                WHERE H.MemberID = ? AND H.OwnedCount > 0
                 """;
         if (notFavorited) {
             sql += """
                     MINUS
-                    SELECT I.ItemID, I.ItemName
-                    FROM FAVORITE F JOIN ITEM I ON I.ItemID = F.ItemID
-                    WHERE F.MemberID = ?
+                    SELECT I.ItemID, I.ItemName, H.OwnedCount
+                    FROM HOLDING H JOIN ITEM I ON I.ItemID = H.ItemID
+                    JOIN FAVORITE F ON F.MemberID = H.MemberID AND F.ItemID = H.ItemID
+                    WHERE H.MemberID = ? AND H.OwnedCount > 0
+                    """;
+        } else if (view.equals("favorited")) {
+            sql += """
+                    AND EXISTS (
+                        SELECT 1 FROM FAVORITE F
+                        WHERE F.MemberID = H.MemberID AND F.ItemID = H.ItemID
+                    )
                     """;
         }
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -103,9 +112,8 @@ public class MemberItemsServlet extends HttpServlet {
                 while (result.next()) {
                     long itemId = result.getLong("ItemID");
                     String name = result.getString("ItemName");
-                    rows.add(notFavorited ? Map.of("itemId", itemId, "itemName", name)
-                            : Map.of("itemId", itemId, "itemName", name,
-                                    "ownedCount", result.getLong("OwnedCount")));
+                    rows.add(Map.of("itemId", itemId, "itemName", name,
+                            "ownedCount", result.getLong("OwnedCount")));
                 }
             }
         }
@@ -182,15 +190,15 @@ public class MemberItemsServlet extends HttpServlet {
         }
     }
 
-    private String view(HttpServletRequest request, String alternate) {
+    private String view(HttpServletRequest request, String... alternates) {
         String value = request.getParameter("view");
         if (value == null || value.isBlank()) {
             return "all";
         }
-        if (value.equals("all") || value.equals(alternate)) {
+        if (value.equals("all") || List.of(alternates).contains(value)) {
             return value;
         }
-        throw new IllegalArgumentException("view는 all 또는 " + alternate + "이어야 합니다.");
+        throw new IllegalArgumentException("view는 all 또는 " + String.join(", ", alternates) + "이어야 합니다.");
     }
 
     private long itemId(JsonElement value) {

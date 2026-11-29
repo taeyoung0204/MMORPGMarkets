@@ -24,7 +24,6 @@ export default function Inventory({
     `${user.memberId}`,
   );
   const [rows, setRows] = useState<Row[]>([]);
-  const [columns, setColumns] = useState(["itemId", "itemName", "ownedCount"]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -38,11 +37,6 @@ export default function Inventory({
         params.set("memberId", specifiedMemberId);
       const result = await request(`/me/inventory?${params}`);
       setRows(result.rows ?? []);
-      setColumns([
-        "itemId",
-        "itemName",
-        ...(view === "all" ? ["ownedCount"] : []),
-      ]);
     } catch (e) {
       const error = e as Error & { status?: number };
 
@@ -97,6 +91,7 @@ export default function Inventory({
             onChange={(e) => setView(e.target.value)}
           >
             <option value="all">전체 보유 품목</option>
+            <option value="favorited">관심 등록 품목</option>
             <option value="notFavorited">관심 미등록 품목</option>
           </select>
         </div>
@@ -112,7 +107,9 @@ export default function Inventory({
         </Button>
       </div>
       <Card>
-        <CardContent className="p-0">{table(rows, columns)}</CardContent>
+        <CardContent className="p-0">
+          {table(rows, ["itemId", "itemName", "ownedCount"])}
+        </CardContent>
       </Card>
     </>
   );

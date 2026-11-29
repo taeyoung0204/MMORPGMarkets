@@ -11,15 +11,16 @@ type ApiResult = {
   csrfToken?: string;
   message?: string;
   error?: string;
+  suggestedAvgPrice?: string;
 };
 
 const API = "/mmorpg-markets/api";
 
-async function request(
+async function request<T = ApiResult>(
   path: string,
   options: RequestInit = {},
   csrf?: string,
-): Promise<ApiResult> {
+): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
   if (options.body)
@@ -38,7 +39,7 @@ async function request(
     (error as Error & { status?: number }).status = response.status;
     throw error;
   }
-  return data as ApiResult;
+  return data as T;
 }
 
 export { type User, type Row, type ApiResult, request };
