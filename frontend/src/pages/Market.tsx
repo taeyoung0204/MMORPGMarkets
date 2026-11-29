@@ -37,6 +37,7 @@ type PendingPurchase = {
 };
 
 type MarketProps = {
+  active: boolean;
   user: User | null;
   csrf: string;
   logout: () => void;
@@ -58,10 +59,11 @@ function isPositiveInteger(value: string) {
 }
 
 export default function Market({
+  active,
   user,
   csrf,
   logout,
-  loading,
+  loading: appLoading,
   setLoading,
   setError,
   onRequireLogin,
@@ -79,9 +81,13 @@ export default function Market({
   const [purchaseResult, setPurchaseResult] = useState<PurchaseResult | null>(
     null,
   );
+  const [purchaseError, setPurchaseError] = useState("");
+  const [purchaseLoading, setPurchaseLoading] = useState(false);
   const pendingPurchaseRef = useRef<PendingPurchase | null>(null);
 
+  const loading = appLoading || purchaseLoading;
   const rows = data.rows ?? [];
+  const memberId = user?.memberId;
   const requestedBundleCount = Number(requestedBundles);
   const confirmedPrice = Number(confirmedAvgPrice);
   const validPurchasePrice = isPositiveInteger(confirmedAvgPrice);
@@ -130,8 +136,13 @@ export default function Market({
     setQuoteData(null);
     setConfirmedAvgPrice("");
     setPurchaseResult(null);
+    setPurchaseError("");
     pendingPurchaseRef.current = null;
-  }, [user]);
+  }, [memberId]);
+
+  useEffect(() => {
+    if (active && pendingPurchaseRef.current) setDialogKind("buy");
+  }, [active]);
 
   async function openItem(id: number) {
     if (pendingPurchaseRef.current) {
@@ -146,6 +157,7 @@ export default function Market({
 
     setLoading(true);
     setError("");
+    setPurchaseError("");
 
     try {
       const params = new URLSearchParams({ itemId: String(id) });
@@ -189,6 +201,7 @@ export default function Market({
 
     setLoading(true);
     setError("");
+    setPurchaseError("");
     setQuoteData(null);
     setPurchaseResult(null);
 
@@ -244,12 +257,11 @@ export default function Market({
       pendingPurchaseRef.current = pending;
     }
 
-    setLoading(true);
+    setPurchaseLoading(true);
     setError("");
 
-    let result: PurchaseResult;
     try {
-      result = await request<PurchaseResult>(
+      const result = await request<PurchaseResult>(
         "/purchase",
         {
           method: "POST",
@@ -257,34 +269,31 @@ export default function Market({
         },
         csrf,
       );
+      if (pendingPurchaseRef.current !== pending) return;
+      pendingPurchaseRef.current = null;
+      setPurchaseResult(result);
+      setQuoteData(null);
+      setDialogKind("buy");
     } catch (e) {
+      if (pendingPurchaseRef.current !== pending) return;
       const error = e as Error & { status?: number };
 
       if (error.status === 401) {
         logout();
-      } else {
-        setError(
-          error.status && error.status < 500
-            ? `${error.message} 새 견적을 받아 다시 구매해야 합니다.`
-            : `${error.message} 구매 결과가 불명확할 수 있습니다. 같은 요청으로 재전송하세요.`,
-        );
-      }
-
-      if (error.status && error.status < 500) {
+      } else if (error.status && error.status < 500) {
         pendingPurchaseRef.current = null;
         setQuoteData(null);
         setPurchaseResult(null);
-        if (error.status !== 401) setDialogKind("detail");
+        setPurchaseError(
+          `${error.message} 새 견적을 받아 다시 구매해야 합니다.`,
+        );
+        setDialogKind("detail");
+      } else {
+        setDialogKind("buy");
       }
-
-      setLoading(false);
-      return;
+    } finally {
+      setPurchaseLoading(false);
     }
-
-    pendingPurchaseRef.current = null;
-    setPurchaseResult(result);
-    setQuoteData(null);
-    setLoading(false);
   }
 
   return (
@@ -387,13 +396,13 @@ export default function Market({
       </Card>
 
       <Dialog
-        open={dialogKind !== null}
+        open={active && dialogKind !== null}
         onOpenChange={(open) => {
-          setDialogKind(open ? "detail" : null);
+          if (active) setDialogKind(open ? "detail" : null);
         }}
       >
         {/* 매물 상세 Dialog */}
-        {dialogKind === "detail" && (
+        {active && dialogKind === "detail" && (
           <DialogContent className="sm:max-w-2xl">
             <DialogHeader>
               <DialogTitle>{detail?.itemName ?? "매물 상세"}</DialogTitle>
@@ -431,6 +440,15 @@ export default function Market({
                 <div className="empty-state">매물 없음</div>
               )}
             </div>
+
+            {purchaseError && (
+              <p
+                role="alert"
+                className="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+              >
+                {purchaseError}
+              </p>
+            )}
 
             <DialogFooter className="items-center sm:justify-between">
               <Button
@@ -479,7 +497,7 @@ export default function Market({
         )}
 
         {/* 구매 견적 및 결과 Dialog */}
-        {dialogKind === "buy" && (
+        {active && dialogKind === "buy" && (
           <DialogContent className="sm:max-w-lg">
             <DialogHeader>
               <DialogTitle>
@@ -588,7 +606,7 @@ export default function Market({
                   </div>
                 </div>
 
-                {pendingPurchaseRef.current && (
+                {pendingPurchaseRef.current && !purchaseLoading && (
                   <p className="text-sm text-amber-600" role="status">
                     이전 구매 요청의 응답을 확인하지 못했습니다. 중복 구매를
                     방지하기 위해 동일한 요청 키와 본문으로 재전송합니다.
@@ -627,9 +645,11 @@ export default function Market({
                     }
                     onClick={() => void purchase()}
                   >
-                    {pendingPurchaseRef.current
-                      ? "같은 요청 재전송"
-                      : "구매 확정"}
+                    {purchaseLoading
+                      ? "구매 처리 중..."
+                      : pendingPurchaseRef.current
+                        ? "같은 요청 재전송"
+                        : "구매 확정"}
                   </Button>
                 </>
               )}
