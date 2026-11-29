@@ -44,7 +44,8 @@ export default function Orders({
   setLoading,
   setError,
 }: OrdersProps) {
-  const [view, setView] = useState("status");
+  const [selectedView, setSelectedView] = useState("status");
+  const [view, setView] = useState(selectedView);
   const [rows, setRows] = useState<Row[]>([]);
   const [specifiedMemberId, setSpecifiedMemberId] = useState(
     `${user.memberId}`,
@@ -61,15 +62,16 @@ export default function Orders({
 
     try {
       const params = new URLSearchParams();
-      params.set("view", view);
-      if (view === "status")
+      params.set("view", selectedView);
+      if (selectedView === "status" && selectedStatuses.length >= 1)
         selectedStatuses.forEach((s) => params.append("status", s));
-      if (view === "summary" && orderId) params.set("orderId", orderId);
+      if (selectedView === "summary" && orderId) params.set("orderId", orderId);
       if (user.admin && specifiedMemberId)
         params.set("memberId", specifiedMemberId);
 
       const result = await request(`/me/orders?${params}`);
       setRows(result.rows ?? []);
+      setView(selectedView);
     } catch (e) {
       const error = e as Error & { status?: number };
 
@@ -89,6 +91,8 @@ export default function Orders({
     logout,
     specifiedMemberId,
     view,
+    setView,
+    selectedView,
     selectedStatuses,
     orderId,
   ]);
@@ -130,14 +134,14 @@ export default function Orders({
           <Label>조회 유형</Label>
           <select
             className="h-10 rounded-md border bg-background px-3 text-sm"
-            value={view}
-            onChange={(e) => setView(e.target.value)}
+            value={selectedView}
+            onChange={(e) => setSelectedView(e.target.value)}
           >
             <option value="status">주문 상태</option>
             <option value="summary">주문별 체결</option>
           </select>
         </div>
-        {view === "summary" && (
+        {selectedView === "summary" && (
           <div className="space-y-2">
             <Label>주문 ID (선택)</Label>
             <Input
@@ -155,11 +159,16 @@ export default function Orders({
             loading={loading}
           />
         )}
-        <Button onClick={() => void load()} disabled={loading}>
+        <Button
+          onClick={() => void load()}
+          disabled={
+            loading || (selectedStatuses.length < 1 && selectedView == "status")
+          }
+        >
           조회
         </Button>
       </div>
-      {view === "status" && (
+      {selectedView === "status" && (
         <div className="flex flex-wrap gap-4">
           {statuses.map((s) => (
             <label key={s} className="flex items-center gap-2 text-sm">
