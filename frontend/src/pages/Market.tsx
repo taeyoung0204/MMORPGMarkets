@@ -32,8 +32,7 @@ type PurchaseResult = Row & {
 };
 
 type PendingPurchase = {
-  itemId: number;
-  body: Row;
+  body: string;
 };
 
 type MarketProps = {
@@ -83,6 +82,7 @@ export default function Market({
   );
   const [purchaseError, setPurchaseError] = useState("");
   const [purchaseLoading, setPurchaseLoading] = useState(false);
+  const purchaseInFlightRef = useRef(false);
   const pendingPurchaseRef = useRef<PendingPurchase | null>(null);
 
   const loading = appLoading || purchaseLoading;
@@ -231,7 +231,7 @@ export default function Market({
   }
 
   async function purchase() {
-    if (!quoteData) return;
+    if (!user || !quoteData || purchaseInFlightRef.current) return;
 
     let pending = pendingPurchaseRef.current;
 
@@ -248,29 +248,29 @@ export default function Market({
       }
 
       pending = {
-        itemId,
-        body: {
+        body: JSON.stringify({
           quoteId: quoteData.quoteId,
           confirmedAvgPrice: confirmedPrice,
           requestKey: crypto.randomUUID(),
-        },
+        }),
       };
       pendingPurchaseRef.current = pending;
     }
 
+    purchaseInFlightRef.current = true;
     setPurchaseLoading(true);
     setError("");
 
     try {
       const result = await request<PurchaseResult>(
         "/purchase",
-        {
-          method: "POST",
-          body: JSON.stringify(pending.body),
-        },
+        { method: "POST", body: pending.body },
         csrf,
       );
       if (pendingPurchaseRef.current !== pending) return;
+      if (!Number.isSafeInteger(result?.orderId) || result.orderId <= 0) {
+        throw new Error("서버의 구매 응답을 확인할 수 없습니다.");
+      }
       pendingPurchaseRef.current = null;
       setPurchaseResult(result);
       setQuoteData(null);
@@ -293,12 +293,18 @@ export default function Market({
         setDialogKind("buy");
       }
     } finally {
+      purchaseInFlightRef.current = false;
       setPurchaseLoading(false);
     }
   }
 
   return (
     <>
+      {user && pendingPurchaseRef.current && dialogKind === null && (
+        <Button variant="outline" onClick={() => setDialogKind("buy")}>
+          진행 중인 구매 확인
+        </Button>
+      )}
       {/* 검색 조건 */}
       <Card>
         <CardContent className="grid gap-4 p-4 md:grid-cols-[190px_minmax(0,1fr)_auto] md:items-end">
