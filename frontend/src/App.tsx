@@ -305,6 +305,7 @@ function App() {
           {page === "market" && (
             <Market
               user={user}
+              csrf={csrf}
               logout={() => logout(false)}
               loading={loading}
               setLoading={setLoading}
